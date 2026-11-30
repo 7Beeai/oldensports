@@ -96,7 +96,7 @@ As regras de preço, estoque, pedido, pagamento e chamados ficam no banco, não 
 Os arquivos em `supabase/` rodam nesta ordem:
 1. `00` (junta os arquivos 01 a 09);
 2. `10` e `11` (catálogo, em 6 partes);
-3. `12` a `20`.
+3. `12` a `21`.
 
 O `verificar_instalacao.sql` só lê e mostra ✅/❌ para cada item.
 
@@ -111,6 +111,7 @@ O `verificar_instalacao.sql` só lê e mostra ✅/❌ para cada item.
 | 18 | `politicas_loja` (FICTÍCIAS) e `contexto_extra()` |
 | 19 | Trava do "pediu_humano" em `chamar_equipe` |
 | 20 | Data, hora e horário da equipe no contexto; `prazo_entrega(uf)`; peças já mostradas |
+| 21 | RLS nas tabelas criadas de 14 a 18 e visões do simulador fechadas para a chave pública |
 
 **Tabelas principais:**
 - catálogo: `catalogo_produtos`, `catalogo_variantes`;

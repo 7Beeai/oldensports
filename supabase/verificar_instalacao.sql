@@ -124,6 +124,13 @@ linhas(grupo, ordem, item, ok, detalhe, arquivo) as (
          coalesce((select valor from config where chave = 'whatsapp_flow_tamanho_id'), '') <> '',
          coalesce(nullif((select valor from config where chave = 'whatsapp_flow_tamanho_id'), ''), 'sem Flow: pergunta as medidas por texto'),
          'update configuracao set valor = ''ID'' where chave = ''whatsapp_flow_tamanho_id'';'
+  union all select '7. Segurança', 1, 'Todas as tabelas públicas com RLS ligado',
+         not exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                      where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity),
+         coalesce((select 'sem RLS: ' || string_agg(c.relname, ', ' order by c.relname)
+                     from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                    where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity), 'ok'),
+         '21'
 )
 select grupo, case when ok then '✅' else '❌' end as status, item, detalhe,
        case when ok then '' else 'rode: ' || arquivo end as como_resolver
