@@ -96,7 +96,7 @@ As regras de preço, estoque, pedido, pagamento e chamados ficam no banco, não 
 Os arquivos em `supabase/` rodam nesta ordem:
 1. `00` (junta os arquivos 01 a 09);
 2. `10` e `11` (catálogo, em 6 partes);
-3. `12` a `21`.
+3. `12` a `27`.
 
 O `verificar_instalacao.sql` só lê e mostra ✅/❌ para cada item.
 
@@ -107,11 +107,17 @@ O `verificar_instalacao.sql` só lê e mostra ✅/❌ para cada item.
 | 14 | WhatsApp: registro `whatsapp_mensagens`, configuração, feed da Meta, provador, `#reiniciar` |
 | 15 | Simulador: `sim_personas`, `sim_conversas` e visões de resumo; limpeza por sessão |
 | 16 | `chamados_equipe`, `resolver_chamado`, preço "de" na busca, trava do `registrar_interesse` |
-| 17 | `aplicar_regra_precos()`: cartão = preço cheio, Pix = promocional (os valores do site ficam em `*_site`) |
+| 17 | `aplicar_regra_precos()`: cartão = preço cheio, Pix = promocional (os valores do site ficam em `*_site`); substituída pelo 22 |
 | 18 | `politicas_loja` (FICTÍCIAS) e `contexto_extra()` |
 | 19 | Trava do "pediu_humano" em `chamar_equipe` |
 | 20 | Data, hora e horário da equipe no contexto; `prazo_entrega(uf)`; peças já mostradas |
 | 21 | RLS nas tabelas criadas de 14 a 18 e visões do simulador fechadas para a chave pública |
+| 22 | Preços iguais aos do site: cartão = preço de venda (com promoção), Pix = à vista; substitui a regra do 17 |
+| 23 | Políticas tiradas do site da Olden (empresa, horário, frete, prazo, pagamento, troca, personalização); horário da equipe e regra de postagem do site |
+| 24, 24b | Personalização de nome e número: o que cada peça aceita (lido do site), validação e valor no pedido, informação na busca e nos cartões |
+| 25 | Política de personalização: a Lia passa a fechar pedido personalizado (junto com o prompt v15) |
+| 26 | Simulador mede venda: modelo usado em cada conversa e, no `sim_resumo`, intenção de compra, pedidos, vendas pagas e taxa de venda |
+| 27 | O que a avaliadora vê do pedido (fatos_sessao) passa a incluir a personalização |
 
 **Tabelas principais:**
 - catálogo: `catalogo_produtos`, `catalogo_variantes`;
@@ -223,6 +229,10 @@ Em 4 rodadas válidas, a nota subiu de 5,6 para 6,0, e as conversas aprovadas fo
 - uma terceira (`claude-sonnet-5.5`) dá nota de 0 a 10 em cada critério.
 
 **Como rodar:** no workflow 6, ajuste o nó **O que simular** e clique em **Execute**. Ou abra `/webhook/olden-simulador?token=…&n=20&turnos=8`. O guia está em `docs/simulador.md`.
+
+**Teste pela assinatura do Claude (sem custo de API):** `node n8n/teste-local/simular.js 20 10 4` (conversas, turnos, quantas ao mesmo tempo). Roda a mesma lógica dos workflows 6, 6b e 6c e da Lia (mesmo prompt do banco, mesmas ferramentas e SQL, mesma memória e o mesmo código de validação), mas o modelo roda pelo comando `claude` da assinatura, em Sonnet. Grava em `sim_conversas` com `modelo_lia = 'assinatura/sonnet'`. Para uma mensagem só: `node n8n/teste-local/lia.js "teste:local-1" "Oi, tem camisa do Palmeiras?"`.
+- Diferenças em relação ao n8n: o histórico vai no texto da mensagem, o cliente simulado roda em Sonnet (no n8n, Haiku) e o limite de chamadas é o `--max-turns` do claude.
+- Confirmação final de custo e comportamento do Haiku continua no n8n, com poucas conversas.
 
 | Rodada | Conversas | Nota média | Aprovadas | O que mudou antes dela |
 | --- | --- | --- | --- | --- |

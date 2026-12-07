@@ -43,7 +43,7 @@
               "id": "cfg-2",
               "name": "modelo",
               "type": "string",
-              "value": "={{ $json.modelo || 'anthropic/claude-haiku-5.5' }}"
+              "value": "={{ $json.modelo || 'anthropic/claude-sonnet-5.5' }}"
             },
             {
               "id": "cfg-3",
@@ -144,7 +144,7 @@
         "text": "={{ $json.mensagem }}",
         "options": {
           "systemMessage": "={{ $json.prompt_sistema }}",
-          "maxIterations": 10
+          "maxIterations": 15
         }
       }
     },
@@ -212,11 +212,11 @@
       ],
       "parameters": {
         "descriptionType": "manual",
-        "toolDescription": "Registra (reserva) um item do pedido e baixa o estoque. Só chame depois que o cliente confirmar produto, tamanho, quantidade, forma de pagamento e nome. Chame uma vez por produto/tamanho. O banco calcula o valor; se faltar estoque, devolve erro.",
+        "toolDescription": "Registra (reserva) um item do pedido e baixa o estoque. Só chame depois que o cliente confirmar produto, tamanho, quantidade, forma de pagamento e nome. Chame uma vez por produto/tamanho. Personalização (nome e número na camisa) só quando a peça aceita e o cliente confirmou a grafia exata e soube que peça personalizada não tem troca; o banco soma o valor dela. O banco calcula o valor; se faltar estoque ou a personalização não couber, devolve erro.",
         "operation": "executeQuery",
-        "query": "insert into pedidos (conversa_id, sku, tamanho, quantidade, forma_pagamento, nome_cliente)\nselect (j->>'conversa_id')::uuid, j->>'sku', j->>'tamanho', (j->>'quantidade')::int,\n       j->>'forma_pagamento', j->>'nome_cliente'\nfrom (select $1::jsonb as j) p\nreturning sku, tamanho, quantidade, forma_pagamento, valor_unitario, valor_total, status;",
+        "query": "insert into pedidos (conversa_id, sku, tamanho, quantidade, forma_pagamento, nome_cliente, personalizacao_nome, personalizacao_numero)\nselect (j->>'conversa_id')::uuid, j->>'sku', j->>'tamanho', (j->>'quantidade')::int,\n       j->>'forma_pagamento', j->>'nome_cliente', nullif(j->>'personalizacao_nome', ''), nullif(j->>'personalizacao_numero', '')\nfrom (select $1::jsonb as j) p\nreturning sku, tamanho, quantidade, forma_pagamento, personalizacao_nome, personalizacao_numero, valor_personalizacao, valor_unitario, valor_total, status;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ conversa_id: $json.conversa_id, sku: $fromAI('sku', 'Código do TAMANHO escolhido (OLD-...), copiado da busca; se só tiver o do modelo (OLD-P...), use ele e informe o tamanho', 'string'), tamanho: $fromAI('tamanho', 'Tamanho escolhido exatamente como veio na busca, ex.: M, GG, 4-8, Único', 'string'), quantidade: $fromAI('quantidade', 'Quantidade de peças, de 1 a 10', 'number'), forma_pagamento: $fromAI('forma_pagamento', 'pix ou cartao', 'string'), nome_cliente: $fromAI('nome_cliente', 'Nome do cliente', 'string') }) }}"
+          "queryReplacement": "={{ JSON.stringify({ conversa_id: $json.conversa_id, sku: $fromAI('sku', 'Código do TAMANHO escolhido (OLD-...), copiado da busca; se só tiver o do modelo (OLD-P...), use ele e informe o tamanho', 'string'), tamanho: $fromAI('tamanho', 'Tamanho escolhido exatamente como veio na busca, ex.: M, GG, 4-8, Único', 'string'), quantidade: $fromAI('quantidade', 'Quantidade de peças, de 1 a 10', 'number'), forma_pagamento: $fromAI('forma_pagamento', 'pix ou cartao', 'string'), nome_cliente: $fromAI('nome_cliente', 'Nome do cliente', 'string'), personalizacao_nome: $fromAI('personalizacao_nome', 'Nome a estampar na camisa, exatamente como o cliente confirmou; vazio se não tiver', 'string'), personalizacao_numero: $fromAI('personalizacao_numero', 'Número a estampar na camisa, só algarismos, como o cliente confirmou; vazio se não tiver', 'string') }) }}"
         }
       }
     },
@@ -269,11 +269,11 @@
       ],
       "parameters": {
         "descriptionType": "manual",
-        "toolDescription": "Busca produtos da loja com estoque. Use para QUALQUER pedido de produto. Devolve até 10 modelos com código do modelo (item_group_id), nome, preço no cartão (preco), preço no Pix (preco_pix, o valor promocional que só vale no Pix), tamanhos disponíveis com os códigos de cada tamanho (skus, na mesma ordem), resumo, foto e link.",
+        "toolDescription": "Busca produtos da loja com estoque. Use para QUALQUER pedido de produto. Devolve até 10 modelos com código do modelo (item_group_id), nome, preço no cartão (preco), preço no Pix à vista (preco_pix), preço \"de\" quando está em promoção (preco_de), tamanhos disponíveis com os códigos de cada tamanho (skus, na mesma ordem), resumo, foto, link e personalização aceita (personalizacao; vazio se a peça não aceita nome e número).",
         "operation": "executeQuery",
         "query": "select * from buscar_produtos($1::jsonb->>'consulta',\n  coalesce(nullif($1::jsonb->>'filtros', '')::jsonb, '{}'::jsonb),\n  coalesce(($1::jsonb->>'limite')::int, 5))",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ consulta: $fromAI('consulta', 'O que o cliente procura, em palavras simples (ex.: camisa verde feminina do Palmeiras). Pode ficar vazio se só usar filtros', 'string'), filtros: $fromAI('filtros', 'JSON com filtros opcionais: departamento (camisas, bones, calcados, equipamentos, roupas, acessorios, kits, bebe, infantil, outros), clube (ex.: Palmeiras), genero (masculino, feminino, unissex, infantil), faixa_etaria (adulto, infantil, bebe), tamanho (ex.: M), preco_max (número). Use {} se não houver filtro', 'string'), limite: $fromAI('limite', 'Quantos modelos trazer, de 1 a 10 (normalmente 5)', 'number') }) }}"
+          "queryReplacement": "={{ JSON.stringify({ consulta: $fromAI('consulta', 'O que o cliente procura, em palavras simples (ex.: camisa verde feminina do Palmeiras). Pode ficar vazio se só usar filtros', 'string'), filtros: $fromAI('filtros', 'JSON com filtros opcionais: departamento (camisas, bones, calcados, equipamentos, roupas, acessorios, kits, bebe, infantil, outros), clube (ex.: Palmeiras), genero (masculino, feminino, unissex, infantil), faixa_etaria (adulto, infantil, bebe), linha (só para camisas: jogo = uniforme oficial da temporada; retro; polo; treino; casual = camisa do clube para o dia a dia), tamanho (ex.: M), preco_max (número). Use {} se não houver filtro', 'string'), limite: $fromAI('limite', 'Quantos modelos trazer, de 1 a 10 (normalmente 5)', 'number') }) }}"
         }
       }
     },
@@ -382,7 +382,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "// Lê a resposta da Lia: um JSON {\"blocos\": [...]}. Se vier texto solto, vira um bloco de texto.\nconst bruto = String($json.output ?? '');\nconst problemas = [];\nconst tentar = (t) => { try { const j = JSON.parse(t); return Array.isArray(j) ? j : (j && Array.isArray(j.blocos) ? j.blocos : null); } catch (e) { return null; } };\nlet t = bruto.trim().replace(/^\\`\\`\\`(?:json)?\\\\s*/i, '').replace(/\\`\\`\\`\\\\s*$/, '');\nlet blocos = tentar(t);\nif (!blocos) { const i = t.indexOf('{'), f = t.lastIndexOf('}'); if (i >= 0 && f > i) blocos = tentar(t.slice(i, f + 1)); }\nif (!blocos && t.startsWith('{')) {\n  // JSON quebrado: aproveita os textos que der para ler, sem mostrar código ao cliente\n  const textos = [...t.matchAll(/\"(?:texto|corpo)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"/g)].map((m) => { try { return JSON.parse('\"' + m[1] + '\"'); } catch (e) { return ''; } }).filter(Boolean);\n  blocos = [{ tipo: 'texto', texto: textos.join('\\n\\n') || 'Desculpa, me enrolei aqui. Pode repetir?' }];\n  problemas.push('resposta não era um JSON válido');\n}\nif (!blocos) {\n  blocos = [{ tipo: 'texto', texto: bruto }];\n  problemas.push('resposta veio em texto, não em blocos');\n}\nconst skus = [];\nfor (const b of blocos) {\n  if (!b || typeof b !== 'object') continue;\n  if (b.sku) skus.push(b.sku);\n  for (const s of (b.skus || [])) skus.push(s);\n  for (const sec of (b.secoes || [])) for (const s of (sec.skus || [])) skus.push(s);\n}\nreturn [{ json: { blocos, problemas, skus: [...new Set(skus.map((s) => String(s).trim().toUpperCase()))] } }];"
+        "jsCode": "// Lê a resposta da Lia: um JSON {\"blocos\": [...]}. Se vier texto solto, vira um bloco de texto.\nconst bruto = String($json.output ?? '');\nconst problemas = [];\nconst tentar = (t) => { try { const j = JSON.parse(t); return Array.isArray(j) ? j : (j && Array.isArray(j.blocos) ? j.blocos : null); } catch (e) { return null; } };\nlet t = bruto.trim().replace(/^\\`\\`\\`(?:json)?\\\\s*/i, '').replace(/\\`\\`\\`\\\\s*$/, '');\nlet blocos = tentar(t);\n// Passou do limite de chamadas de ferramenta: o cliente nunca vê o texto técnico do agente\nif (/^Agent stopped due to max iterations/i.test(bruto.trim())) { blocos = [{ tipo: 'texto', texto: 'Desculpa, me enrolei aqui. Pode me mandar de novo?' }]; problemas.push('limite de chamadas de ferramenta atingido'); }\nif (!blocos) { const i = t.indexOf('{'), f = t.lastIndexOf('}'); if (i >= 0 && f > i) blocos = tentar(t.slice(i, f + 1)); }\nif (!blocos && t.startsWith('{')) {\n  // JSON quebrado: aproveita os textos que der para ler, sem mostrar código ao cliente\n  const textos = [...t.matchAll(/\"(?:texto|corpo)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"/g)].map((m) => { try { return JSON.parse('\"' + m[1] + '\"'); } catch (e) { return ''; } }).filter(Boolean);\n  blocos = [{ tipo: 'texto', texto: textos.join('\\n\\n') || 'Desculpa, me enrolei aqui. Pode repetir?' }];\n  problemas.push('resposta não era um JSON válido');\n}\nif (!blocos) {\n  blocos = [{ tipo: 'texto', texto: bruto }];\n  problemas.push('resposta veio em texto, não em blocos');\n}\nconst skus = [];\nfor (const b of blocos) {\n  if (!b || typeof b !== 'object') continue;\n  if (b.sku) skus.push(b.sku);\n  for (const s of (b.skus || [])) skus.push(s);\n  for (const sec of (b.secoes || [])) for (const s of (sec.skus || [])) skus.push(s);\n}\nreturn [{ json: { blocos, problemas, skus: [...new Set(skus.map((s) => String(s).trim().toUpperCase()))] } }];"
       }
     },
     {

@@ -1,6 +1,6 @@
 # Coleta os produtos disponíveis do site oficial (API web pública da Tray), com pausa entre consultas e retomada.
 # Uso: python3 n8n/build/coletar-catalogo.py PASTA_DOS_DADOS   (depois: montar-carga-catalogo.py)
-import json, os, sys, time, urllib.request, urllib.error
+import json, os, subprocess, sys, time
 BASE = 'https://www.oldensports.com.br/web_api'
 OUT = sys.argv[1]
 UA = 'Mozilla/5.0 (compatible; catalog-demo)'
@@ -10,9 +10,10 @@ os.makedirs(os.path.join(OUT, 'detalhes'), exist_ok=True)
 def get(path):
     for tentativa in range(5):
         try:
-            req = urllib.request.Request(BASE + path, headers={'User-Agent': UA, 'Accept': 'application/json'})
-            with urllib.request.urlopen(req, timeout=40) as r:
-                dados = json.loads(r.read().decode('utf-8'))
+            # curl usa os certificados do sistema (o Python desta máquina não valida o certificado do site)
+            r = subprocess.run(['curl', '-s', '-f', '-m', '40', '-A', UA, '-H', 'Accept: application/json', BASE + path],
+                               capture_output=True, check=True)
+            dados = json.loads(r.stdout.decode('utf-8'))
             time.sleep(PAUSA)
             return dados
         except Exception as e:

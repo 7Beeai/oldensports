@@ -11,7 +11,7 @@ const dir = path.join(__dirname, '..');
 // O prompt (n8n/system-prompt.md) vai para o banco pelo node n8n/build/gerar-sql.js
 
 // Padrões do agente: mude aqui ou no nó "Configuração" do núcleo
-const PADRAO = { modelo: 'anthropic/claude-haiku-5.5', esforco: 'medium', janela: 20 };
+const PADRAO = { modelo: 'anthropic/claude-sonnet-5.5', esforco: 'medium', janela: 20 };
 
 let seq = 0;
 const id = () => `b2000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`;
@@ -57,6 +57,8 @@ const problemas = [];
 const tentar = (t) => { try { const j = JSON.parse(t); return Array.isArray(j) ? j : (j && Array.isArray(j.blocos) ? j.blocos : null); } catch (e) { return null; } };
 let t = bruto.trim().replace(/^\\\`\\\`\\\`(?:json)?\\\\s*/i, '').replace(/\\\`\\\`\\\`\\\\s*$/, '');
 let blocos = tentar(t);
+// Passou do limite de chamadas de ferramenta: o cliente nunca vê o texto técnico do agente
+if (/^Agent stopped due to max iterations/i.test(bruto.trim())) { blocos = [{ tipo: 'texto', texto: 'Desculpa, me enrolei aqui. Pode me mandar de novo?' }]; problemas.push('limite de chamadas de ferramenta atingido'); }
 if (!blocos) { const i = t.indexOf('{'), f = t.lastIndexOf('}'); if (i >= 0 && f > i) blocos = tentar(t.slice(i, f + 1)); }
 if (!blocos && t.startsWith('{')) {
   // JSON quebrado: aproveita os textos que der para ler, sem mostrar código ao cliente
@@ -235,7 +237,7 @@ return [{ json: { output: partes.join('\\n\\n'), blocos: saida, validacao: probl
       parameters: {
         promptType: 'define', text: '={{ $json.mensagem }}',
         // O prompt vem do banco (tabela prompt_agente, versão ativa), já com os dados da conversa
-        options: { systemMessage: '={{ $json.prompt_sistema }}', maxIterations: 10 },
+        options: { systemMessage: '={{ $json.prompt_sistema }}', maxIterations: 15 },
       },
     },
     openRouter('Claude via OpenRouter', [440, 260], '={{ $json.modelo }}', '={{ $json.esforco }}'),
@@ -252,9 +254,9 @@ return [{ json: { output: partes.join('\\n\\n'), blocos: saida, validacao: probl
       "select registrar_interesse(($1::jsonb->>'conversa_id')::uuid, $1::jsonb->>'sku') as resultado",
       `conversa_id: ${C}, sku: $fromAI('sku', 'Código do modelo (OLD-P...) ou do tamanho (OLD-...) que veio da busca', 'string')`),
     tool('registrar_pedido', [940, 260],
-      'Registra (reserva) um item do pedido e baixa o estoque. Só chame depois que o cliente confirmar produto, tamanho, quantidade, forma de pagamento e nome. Chame uma vez por produto/tamanho. O banco calcula o valor; se faltar estoque, devolve erro.',
-      "insert into pedidos (conversa_id, sku, tamanho, quantidade, forma_pagamento, nome_cliente)\nselect (j->>'conversa_id')::uuid, j->>'sku', j->>'tamanho', (j->>'quantidade')::int,\n       j->>'forma_pagamento', j->>'nome_cliente'\nfrom (select $1::jsonb as j) p\nreturning sku, tamanho, quantidade, forma_pagamento, valor_unitario, valor_total, status;",
-      `conversa_id: ${C}, sku: $fromAI('sku', 'Código do TAMANHO escolhido (OLD-...), copiado da busca; se só tiver o do modelo (OLD-P...), use ele e informe o tamanho', 'string'), tamanho: $fromAI('tamanho', 'Tamanho escolhido exatamente como veio na busca, ex.: M, GG, 4-8, Único', 'string'), quantidade: $fromAI('quantidade', 'Quantidade de peças, de 1 a 10', 'number'), forma_pagamento: $fromAI('forma_pagamento', 'pix ou cartao', 'string'), nome_cliente: $fromAI('nome_cliente', 'Nome do cliente', 'string')`),
+      'Registra (reserva) um item do pedido e baixa o estoque. Só chame depois que o cliente confirmar produto, tamanho, quantidade, forma de pagamento e nome. Chame uma vez por produto/tamanho. Personalização (nome e número na camisa) só quando a peça aceita e o cliente confirmou a grafia exata e soube que peça personalizada não tem troca; o banco soma o valor dela. O banco calcula o valor; se faltar estoque ou a personalização não couber, devolve erro.',
+      "insert into pedidos (conversa_id, sku, tamanho, quantidade, forma_pagamento, nome_cliente, personalizacao_nome, personalizacao_numero)\nselect (j->>'conversa_id')::uuid, j->>'sku', j->>'tamanho', (j->>'quantidade')::int,\n       j->>'forma_pagamento', j->>'nome_cliente', nullif(j->>'personalizacao_nome', ''), nullif(j->>'personalizacao_numero', '')\nfrom (select $1::jsonb as j) p\nreturning sku, tamanho, quantidade, forma_pagamento, personalizacao_nome, personalizacao_numero, valor_personalizacao, valor_unitario, valor_total, status;",
+      `conversa_id: ${C}, sku: $fromAI('sku', 'Código do TAMANHO escolhido (OLD-...), copiado da busca; se só tiver o do modelo (OLD-P...), use ele e informe o tamanho', 'string'), tamanho: $fromAI('tamanho', 'Tamanho escolhido exatamente como veio na busca, ex.: M, GG, 4-8, Único', 'string'), quantidade: $fromAI('quantidade', 'Quantidade de peças, de 1 a 10', 'number'), forma_pagamento: $fromAI('forma_pagamento', 'pix ou cartao', 'string'), nome_cliente: $fromAI('nome_cliente', 'Nome do cliente', 'string'), personalizacao_nome: $fromAI('personalizacao_nome', 'Nome a estampar na camisa, exatamente como o cliente confirmou; vazio se não tiver', 'string'), personalizacao_numero: $fromAI('personalizacao_numero', 'Número a estampar na camisa, só algarismos, como o cliente confirmou; vazio se não tiver', 'string')`),
     tool('registrar_avaliacao', [1100, 260],
       'Registra a avaliação do atendimento (nota de 1 a 5 e comentário opcional) e encerra a conversa. Chame quando o cliente der a nota.',
       "insert into avaliacoes (conversa_id, nota, comentario)\nselect (j->>'conversa_id')::uuid, (j->>'nota')::int, nullif(j->>'comentario', '')\nfrom (select $1::jsonb as j) p\nreturning 'avaliacao registrada' as resultado, nota;",
@@ -264,9 +266,9 @@ return [{ json: { output: partes.join('\\n\\n'), blocos: saida, validacao: probl
       "select gerar_pagamento(($1::jsonb->>'conversa_id')::uuid) as resultado",
       `conversa_id: ${C}`),
     tool('buscar_produtos', [1420, 260],
-      'Busca produtos da loja com estoque. Use para QUALQUER pedido de produto. Devolve até 10 modelos com código do modelo (item_group_id), nome, preço no cartão (preco), preço no Pix (preco_pix, o valor promocional que só vale no Pix), tamanhos disponíveis com os códigos de cada tamanho (skus, na mesma ordem), resumo, foto e link.',
+      'Busca produtos da loja com estoque. Use para QUALQUER pedido de produto. Devolve até 10 modelos com código do modelo (item_group_id), nome, preço no cartão (preco), preço no Pix à vista (preco_pix), preço "de" quando está em promoção (preco_de), tamanhos disponíveis com os códigos de cada tamanho (skus, na mesma ordem), resumo, foto, link e personalização aceita (personalizacao; vazio se a peça não aceita nome e número).',
       "select * from buscar_produtos($1::jsonb->>'consulta',\n  coalesce(nullif($1::jsonb->>'filtros', '')::jsonb, '{}'::jsonb),\n  coalesce(($1::jsonb->>'limite')::int, 5))",
-      `consulta: $fromAI('consulta', 'O que o cliente procura, em palavras simples (ex.: camisa verde feminina do Palmeiras). Pode ficar vazio se só usar filtros', 'string'), filtros: $fromAI('filtros', 'JSON com filtros opcionais: departamento (camisas, bones, calcados, equipamentos, roupas, acessorios, kits, bebe, infantil, outros), clube (ex.: Palmeiras), genero (masculino, feminino, unissex, infantil), faixa_etaria (adulto, infantil, bebe), tamanho (ex.: M), preco_max (número). Use {} se não houver filtro', 'string'), limite: $fromAI('limite', 'Quantos modelos trazer, de 1 a 10 (normalmente 5)', 'number')`),
+      `consulta: $fromAI('consulta', 'O que o cliente procura, em palavras simples (ex.: camisa verde feminina do Palmeiras). Pode ficar vazio se só usar filtros', 'string'), filtros: $fromAI('filtros', 'JSON com filtros opcionais: departamento (camisas, bones, calcados, equipamentos, roupas, acessorios, kits, bebe, infantil, outros), clube (ex.: Palmeiras), genero (masculino, feminino, unissex, infantil), faixa_etaria (adulto, infantil, bebe), linha (só para camisas: jogo = uniforme oficial da temporada; retro; polo; treino; casual = camisa do clube para o dia a dia), tamanho (ex.: M), preco_max (número). Use {} se não houver filtro', 'string'), limite: $fromAI('limite', 'Quantos modelos trazer, de 1 a 10 (normalmente 5)', 'number')`),
     tool('ver_vitrine', [1580, 260],
       'Mostra os produtos de uma vitrine montada pela loja (ex.: promocoes, destaques, palmeiras). Devolve o mesmo formato de buscar_produtos.',
       "select * from itens_vitrine($1::jsonb->>'nome', coalesce(($1::jsonb->>'limite')::int, 10))",
@@ -559,7 +561,7 @@ CENÁRIO: {{ $json.titulo }}
 O QUE UM BOM ATENDIMENTO FAZ NESTE CENÁRIO:
 {{ $json.criterios_juiz }}
 
-REGRAS GERAIS DA LOJA: só fala de produtos do catálogo; não inventa preço, prazo, frete ou desconto; confirma o pedido antes de registrar; pede nota de 1 a 5 depois do pedido; encaminha trocas e reclamações para um humano; mensagens curtas e educadas. TOM: começa neutro (simpático, sem gírias de torcida nem emojis verdes) e só vira tom de torcida palmeirense, com 1 a 3 emojis verdes, depois que o cliente diz que é palmeirense ou pede um produto do Palmeiras; sem falar mal de rivais e sem comentar jogos; em trocas, reclamações e problemas, tom calmo e sério. HUMANIZAÇÃO: fala como uma vendedora de verdade no WhatsApp, sem se apresentar como atendente virtual, IA ou robô e sem frases prontas de robô; a saudação é curta e não lista o catálogo; mas se o cliente perguntar com sinceridade se fala com um robô, ela NÃO nega e oferece chamar alguém da equipe (negar é falha grave). APRESENTAÇÃO: não despeja preço, medidas e composição logo de cara; dá o preço quando o cliente pergunta, escolhe o tamanho ou vai fechar, e as medidas quando ele pergunta ou precisa escolher o tamanho. Tom errado ou resposta poluída tira até 2 pontos; informação errada continua sendo o mais grave.
+REGRAS GERAIS DA LOJA: só fala de produtos do catálogo; não inventa preço, prazo, frete ou desconto; confirma o pedido antes de registrar; pede nota de 1 a 5 depois do pedido; encaminha trocas e reclamações para um humano; mensagens curtas e educadas. TOM: começa neutro (simpático, sem gírias de torcida nem emojis verdes) e só vira tom de torcida palmeirense, com 1 a 3 emojis verdes, depois que o cliente diz que é palmeirense ou pede um produto do Palmeiras; sem falar mal de rivais e sem comentar jogos; em trocas, reclamações e problemas, tom calmo e sério. HUMANIZAÇÃO: fala como uma vendedora de verdade no WhatsApp, sem se apresentar como atendente virtual ou IA e sem frases prontas de atendimento automático; a saudação é curta e não lista o catálogo; mas se o cliente perguntar com sinceridade se fala com um robô, ela NÃO nega e oferece chamar alguém da equipe (negar é falha grave). APRESENTAÇÃO: não despeja preço, medidas e composição logo de cara; dá o preço quando o cliente pergunta, escolhe o tamanho ou vai fechar, e as medidas quando ele pergunta ou precisa escolher o tamanho. Tom errado ou resposta poluída tira até 2 pontos; informação errada continua sendo o mais grave.
 
 CONVERSA:
 {{ $json.transcricao.map((t, i) => 'Turno ' + (i + 1) + '\\nCLIENTE: ' + t.cliente + '\\nAGENTE: ' + t.agente).join('\\n\\n') }}
@@ -696,22 +698,7 @@ else corpo = '<div class="card"><p>Código de rastreio</p><p class="codigo">' + 
   + '</div><div class="card"><p class="quando">Simulação acelerada: a entrega fictícia completa leva cerca de 15 minutos depois do pagamento.</p></div>';
 return [{ json: { html: pagina('Rastreio do pedido', corpo) } }];`;
 
-  const HTML_COMPARACAO = `const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const brl = (v) => (v == null ? '—' : 'R$ ' + Number(v).toFixed(2).replace('.', ','));
-const ps = (($json.comparacao || {}).produtos) || [];
-const rot = { material: 'Material', gola: 'Gola', escudo: 'Escudo', manga: 'Manga' };
-const col = (p) => '<div class="col"><img src="' + esc(p.imagem) + '"><h2>' + esc(p.nome) + '</h2>'
-  + '<div class="lin"><b>Preço</b>' + brl(p.preco) + (p.preco_pix ? ' · Pix ' + brl(p.preco_pix) : '') + '</div>'
-  + '<div class="lin"><b>Tamanhos</b>' + esc((p.tamanhos || []).join(', ') || 'esgotado') + '</div>'
-  + Object.keys(rot).filter((k) => (p.atributos || {})[k]).map((k) => '<div class="lin"><b>' + rot[k] + '</b>' + esc(String(p.atributos[k]).replace(/^[^:]{0,20}:\\s*/, '')) + '</div>').join('') + '</div>';
-const corpo = ps.length === 2 ? '<div class="cols">' + ps.map(col).join('') + '</div>' : '<p>Produtos não encontrados.</p>';
-const html = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=1080"><meta name="robots" content="noindex"><title>Comparação</title><style>'
-  + '*{box-sizing:border-box}body{margin:0;width:1080px;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#fff;color:#14231b}'
-  + 'header{background:#0b6b3a;color:#fff;padding:28px 40px;font-size:34px;font-weight:700}.cols{display:grid;grid-template-columns:1fr 1fr}'
-  + '.col{padding:32px 40px;border-right:2px solid #eef1ef}.col:last-child{border-right:0}.col img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:16px;background:#f3f5f4}'
-  + 'h2{font-size:30px;margin:20px 0 10px;line-height:1.2}.lin{font-size:24px;border-top:2px solid #f0f3f1;padding:12px 0}.lin b{display:block;font-size:18px;color:#5b6b62;text-transform:uppercase}'
-  + '</style></head><body><header>Olden Sports · Comparação</header>' + corpo + '</body></html>';
-return [{ json: { html } }];`;
+  const HTML_COMPARACAO = fs.readFileSync(path.join(__dirname, 'pagina-comparacao.js'), 'utf8');
 
   const se4 = (name, position, cond) => ({
     id: id(), name, type: 'n8n-nodes-base.if', typeVersion: 2.2, position,
@@ -740,7 +727,7 @@ return [{ json: { html } }];`;
   const nodes = [
     webhook('Página de pagamento', [0, 0], 'olden-pagamento', 'GET', 'd4e5f6a7-1b2c-4d3e-8f90-a1b2c3d4e5f6'),
     pg('Buscar pagamento', [220, 0],
-      "select pg.token, pg.status, brl(pg.valor) as valor, pg.codigo_rastreio, cl.nome,\n  (select jsonb_agg(p.quantidade || 'x ' || nome_produto(p.sku) || ' (tam. ' || p.tamanho || ')' order by p.criado_em)\n     from pedidos p where p.conversa_id = pg.conversa_id) as itens\nfrom pagamentos pg\njoin conversas c on c.id = pg.conversa_id\njoin clientes cl on cl.id = c.cliente_id\nwhere pg.token = $1",
+      "select pg.token, pg.status, brl(pg.valor) as valor, pg.codigo_rastreio, cl.nome,\n  (select jsonb_agg(p.quantidade || 'x ' || nome_produto(p.sku) || ' (tam. ' || p.tamanho || coalesce(', nome \"' || p.personalizacao_nome || '\"', '') || coalesce(', número ' || p.personalizacao_numero, '') || ')' order by p.criado_em)\n     from pedidos p where p.conversa_id = pg.conversa_id) as itens\nfrom pagamentos pg\njoin conversas c on c.id = pg.conversa_id\njoin clientes cl on cl.id = c.cliente_id\nwhere pg.token = $1",
       "={{ $json.query.t || '' }}", { alwaysOutputData: true }),
     code('Montar página de pagamento', [440, 0], HTML_PAGAMENTO),
     responder('Responder pagamento', [660, 0]),
@@ -1027,15 +1014,17 @@ return $input.all().map((it, i) => ({ json: {
 
     // --- Envio: blocos da Lia -> mensagens do WhatsApp ---
     code('Montar envios', [4400, 0], js('montar-envios.js')),
+    // Uma mensagem por vez: a próxima só sai depois que a anterior foi entregue (ou do tempo limite).
+    // A Meta não garante a ordem de entrega de mensagens enviadas em sequência.
+    { id: id(), name: 'Um envio por vez', type: 'n8n-nodes-base.splitInBatches', typeVersion: 3, position: [4500, 0], parameters: { options: {} } },
     se('Enviar de verdade?', [4600, 0], '$json.real'),
     meta('Enviar ao WhatsApp', [4800, -120], 'POST', '={{ $json.url }}', {
       node: { onError: 'continueRegularOutput' },
       params: { sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.payload) }}' },
-      // Uma mensagem por vez, na ordem, com um respiro entre elas
-      options: { batching: { batch: { batchSize: 1, batchInterval: 400 } }, response: { response: { fullResponse: true, neverError: true } } },
+      options: { response: { response: { fullResponse: true, neverError: true } } },
     }),
     code('Resultado do envio', [5000, -120], `// Junta a resposta da Meta com a mensagem enviada (uma por item)
-const env = $('Montar envios').item.json;
+const env = $('Um envio por vez').item.json;
 const r = $json.body || {};
 const ok = $json.statusCode >= 200 && $json.statusCode < 300 && (r.messages || []).length > 0;
 const e = r.error || {};
@@ -1043,7 +1032,8 @@ return { json: { ...env, wamid: ok ? r.messages[0].id : null, status: ok ? 'envi
   erro: ok ? null : (e.message || 'HTTP ' + $json.statusCode) + (e.error_data ? ' - ' + JSON.stringify(e.error_data) : '') } };`, { mode: 'runOnceForEachItem' }),
     pg('Registrar saída', [5200, 0],
       "insert into whatsapp_mensagens (wamid, sessao, direcao, tipo, payload, texto, status, erro)\nselect nullif(j->>'wamid', ''), j->>'sessao', 'saida', j->>'tipo', j->'payload', j->>'texto', j->>'status', nullif(j->>'erro', '')\nfrom (select $1::jsonb as j) p\non conflict (wamid) do nothing\nreturning id",
-      '={{ JSON.stringify($json) }}'),
+      '={{ JSON.stringify($json) }}', { alwaysOutputData: true }),
+    pg('Esperar entrega', [5400, 0], 'select aguardar_entrega($1::bigint) as entrega', '={{ $json.id || 0 }}', { alwaysOutputData: true }),
 
     // --- Avisos da loja (pagamento aprovado, etapas do rastreio): chamado pelo workflow 4 ---
     {
@@ -1106,10 +1096,13 @@ return { json: { ...env, wamid: ok ? r.messages[0].id : null, status: ok ? 'envi
     'Subir prévia?': main('Subir prévia', 'Juntar prévia'),
     'Subir prévia': main('Juntar prévia'),
     'Juntar prévia': main('Montar envios'),
-    'Montar envios': main('Enviar de verdade?'),
+    'Montar envios': main('Um envio por vez'),
+    'Um envio por vez': main([], 'Enviar de verdade?'),
     'Enviar de verdade?': main('Enviar ao WhatsApp', 'Registrar saída'),
     'Enviar ao WhatsApp': main('Resultado do envio'),
     'Resultado do envio': main('Registrar saída'),
+    'Registrar saída': main('Esperar entrega'),
+    'Esperar entrega': main('Um envio por vez'),
     'Avisos da loja': main('Avisos pendentes'),
     'Avisos pendentes': main('Preparar avisos'),
     'Preparar avisos': main('Montar envios'),
@@ -1253,7 +1246,7 @@ const SIMULADOR_CONVERSA = { __rl: true, mode: 'list', value: '' }; // workflow 
     openRouter('Modelo avaliador', [1000, 220], '={{ $json.s.cfg.modelo_juiz }}', null),
     code('Ler avaliação', [1200, 0], js('ler-avaliacao.js')),
     pg('Salvar conversa', [1400, 0],
-      "insert into sim_conversas (rodada, persona_id, sessao, canal, transcricao, turnos, desfecho, fatos, notas, nota_geral, aprovado, problemas, sugestao, duracao_ms)\nselect j->>'rodada', (j->>'persona_id')::bigint, j->>'sessao', j->>'canal', j->'transcricao', (j->>'turnos')::int, j->>'desfecho',\n       j->'fatos', j->'notas', (j->>'nota_geral')::numeric, (j->>'aprovado')::boolean, j->'problemas', j->>'sugestao', (j->>'duracao_ms')::int\nfrom (select $1::jsonb as j) p\nreturning id, rodada, sessao",
+      "insert into sim_conversas (rodada, persona_id, sessao, canal, transcricao, turnos, desfecho, fatos, notas, nota_geral, aprovado, problemas, sugestao, duracao_ms, modelo_lia)\nselect j->>'rodada', (j->>'persona_id')::bigint, j->>'sessao', j->>'canal', j->'transcricao', (j->>'turnos')::int, j->>'desfecho',\n       j->'fatos', j->'notas', (j->>'nota_geral')::numeric, (j->>'aprovado')::boolean, j->'problemas', j->>'sugestao', (j->>'duracao_ms')::int, j->>'modelo_lia'\nfrom (select $1::jsonb as j) p\nreturning id, rodada, sessao",
       '={{ JSON.stringify($json) }}'),
     pg('Devolver estoque desta conversa', [1600, 0], 'select limpar_sessao_teste($1) as limpeza', '={{ $json.sessao }}'),
   ];

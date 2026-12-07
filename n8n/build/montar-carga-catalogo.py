@@ -176,7 +176,13 @@ partes = [linhas_p[i:i + PRODUTOS_POR_PARTE] for i in range(0, len(linhas_p), PR
 for n, parte in enumerate(partes, 1):
     grupos = {x['item_group_id'] for x in parte}
     vars_parte = [v for v in linhas_v if v['item_group_id'] in grupos]
-    upd_p = ', '.join(f'{c} = excluded.{c}' for c in COLS_P if c != 'item_group_id')
+    # Fotos: se os endereços não mudaram, fica o que já está no banco (que pode ter o assunto de cada foto,
+    # gravado por 33b). Se a foto principal mudou, a imagem larga do carrossel é zerada para ser refeita.
+    MESMAS = ("(select jsonb_agg(e->>'url') from jsonb_array_elements(catalogo_produtos.imagens) e) "
+              "is not distinct from (select jsonb_agg(e->>'url') from jsonb_array_elements(excluded.imagens) e)")
+    upd_p = ', '.join(f'{c} = excluded.{c}' for c in COLS_P if c not in ('item_group_id', 'imagens'))
+    upd_p += (f", imagem_carrossel = case when catalogo_produtos.imagens->0->>'url' = excluded.imagens->0->>'url' then catalogo_produtos.imagem_carrossel end"
+              f", imagens = case when {MESMAS} then catalogo_produtos.imagens else excluded.imagens end")
     upd_v = ', '.join(f'{c} = excluded.{c}' for c in COLS_V if c != 'sku')
     sql = f"""-- Carga do catálogo da Olden: parte {n} de {len(partes)} ({len(parte)} modelos, {len(vars_parte)} tamanhos)
 -- Coletado do site oficial em {agora[:10]}. Rode depois do 10_catalogo_completo.sql. Pode rodar de novo.

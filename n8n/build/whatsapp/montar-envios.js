@@ -9,8 +9,8 @@ const md = (s) => String(s ?? '')
   .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1: $2');
 const idAcao = (acao, p) => corta(acao + '|' + p.item_group_id + '|' + p.nome, 256);
 // Primeiro contato: só o produto (nome e tamanhos). Com o preço: cartão primeiro e o Pix como condição especial.
-const ficha = (p, comPreco) => {
-  const tamanhos = (p.tamanhos || []).length ? '\nTamanhos: ' + p.tamanhos.join(', ') : '';
+const ficha = (p, comPreco, semTamanhos) => {
+  const tamanhos = !semTamanhos && (p.tamanhos || []).length ? '\nTamanhos: ' + p.tamanhos.join(', ') : '';
   if (!comPreco) return '*' + p.nome + '*' + tamanhos;
   const promo = p.preco_original && p.preco_original > p.preco ? '~' + brl(p.preco_original) + '~ ' : '';
   return '*' + p.nome + '*\n' + promo + brl(p.preco) + ' no cartão' + (p.parcelamento ? ' (' + p.parcelamento + ')' : '')
@@ -49,6 +49,28 @@ for (const item of $input.all()) {
     { id: idAcao('fotos', p), titulo: 'Ver mais fotos' },
     { id: idAcao('tam', p), titulo: 'Qual meu tamanho?' },
   ], /^https?:\/\//.test(p.imagem || '') ? { type: 'image', image: { link: p.imagem } } : null);
+  // Carrossel deslizável sem catálogo (interactive "carousel" da Cloud API): 2 a 10 cartões, todos com foto
+  // e com os mesmos botões. Texto do cartão: até 160 caracteres e 2 quebras de linha.
+  const textoCartao = (p, comPreco) => {
+    const linhas = [];
+    if (comPreco) linhas.push(brl(p.preco) + ' no cartão' + (p.preco_pix && p.preco_pix < p.preco ? ' · Pix ' + brl(p.preco_pix) : ''));
+    if ((p.tamanhos || []).length) linhas.push('Tam.: ' + p.tamanhos.join(', '));
+    const resto = corta(linhas.join('\n'), 90);
+    return '*' + corta(p.nome, 160 - 3 - resto.length) + '*' + (resto ? '\n' + resto : '');
+  };
+  const carrossel = (corpo, ps, comPreco) => msgs.push({ type: 'interactive', interactive: {
+    type: 'carousel', body: { text: corta(md(corpo) || 'Olha só essas opções 👇', 1024) },
+    action: { cards: ps.map((p, i) => ({
+      card_index: i, type: 'cta_url',
+      // Imagem larga (formato do cartão) quando o modelo tem; senão, a foto do site
+      header: { type: 'image', image: { link: /^https?:\/\//.test(p.imagem_carrossel || '') ? p.imagem_carrossel : p.imagem } },
+      body: { text: textoCartao(p, comPreco) },
+      action: { buttons: [
+        { type: 'quick_reply', quick_reply: { id: idAcao('quero', p), title: 'Quero essa' } },
+        { type: 'quick_reply', quick_reply: { id: idAcao('fotos', p), title: 'Ver mais fotos' } },
+      ] },
+    })) },
+  } });
   // No catálogo da Meta cada tamanho é um item; a ficha abre no primeiro tamanho com estoque
   const codigoMeta = (p) => (p.skus || [])[0] || p.item_group_id;
   const fichaNativa = (p, corpo) => msgs.push({ type: 'interactive', interactive: {
@@ -77,12 +99,22 @@ for (const item of $input.all()) {
         } });
         break;
       case 'produto':
-        if (cat) { if (b.texto) texto(b.texto); fichaNativa(p); } else cartao(p, b.texto, b.mostrar_preco);
+        if (cat) { if (b.texto) texto(b.texto); fichaNativa(p); }
+        // Cartão com preço é o momento de fechar: o cliente já escolheu a peça, então vai só a foto
+        // com o valor, sem os botões de descoberta ("Quero essa", "Ver mais fotos", "Qual meu tamanho?").
+        else if (b.mostrar_preco && /^https?:\/\//.test(p.imagem || '')) imagem(p.imagem, (b.texto ? b.texto + '\n\n' : '') + ficha(p, true));
+        else if (b.mostrar_preco) texto((b.texto ? b.texto + '\n\n' : '') + ficha(p, true));
+        else cartao(p, b.texto, b.mostrar_preco);
         break;
       case 'carrossel_produtos': {
         const ps = (b.produtos || []).slice(0, 10);
         if (cat) listaNativa('Separei pra você', b.corpo, [{ titulo: 'Sugestões', produtos: ps }]);
-        else { if (b.corpo) texto(b.corpo); ps.slice(0, 5).forEach((x) => cartao(x, '', b.mostrar_preco)); }
+        else {
+          const comFoto = ps.filter((x) => /^https?:\/\//.test(x.imagem || ''));
+          // 2 ou mais peças com foto: um carrossel só. Senão, um cartão por peça.
+          if (comFoto.length >= 2 && comFoto.length === ps.length) carrossel(b.corpo, ps, b.mostrar_preco);
+          else { if (b.corpo) texto(b.corpo); ps.slice(0, 5).forEach((x) => cartao(x, '', b.mostrar_preco)); }
+        }
         break;
       }
       case 'vitrine': {
@@ -116,8 +148,9 @@ for (const item of $input.all()) {
       }
       case 'comparacao': {
         if (b.texto) texto(b.texto);
-        (b.produtos || []).forEach((x) => imagem(x.imagem, ficha(x, true) + Object.keys(rotulos).filter((k) => (x.atributos || {})[k])
-          .map((k) => '\n' + rotulos[k] + ': ' + String(x.atributos[k]).replace(/^[^:]{0,20}:\s*/, '')).join('')));
+        // Cada peça: foto, nome e valor. As diferenças vão no texto da Lia e na página "lado a lado";
+        // tamanhos e atributos não se repetem aqui.
+        (b.produtos || []).forEach((x) => imagem(x.imagem, ficha(x, true, true)));
         if (baseN8n && (b.skus || []).length === 2) linkBotao('Quer ver as duas lado a lado?', 'Ver lado a lado', baseN8n + '/webhook/olden-comparacao?a=' + encodeURIComponent(b.skus[0]) + '&b=' + encodeURIComponent(b.skus[1]));
         break;
       }

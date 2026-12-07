@@ -92,7 +92,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "// Lê o evento que a Meta mandou. Cada mensagem do cliente vira um item com o texto\n// que a Lia vai ler. Recibos de entrega (enviada, entregue, lida, falhou) viram itens \"status\".\nconst corpo = $('Recebe do WhatsApp').first().json.body || {};\n\nconst artigo = (nome) => (/^\\S*a\\b/i.test(String(nome).trim()) ? 'a' : 'o');\n// Botões montados pelo n8n levam \"acao|codigo|nome\" no id (ex.: \"quero|OLD-P97|Camisa Flamengo\")\nconst decodificar = (id, titulo) => {\n  const p = String(id || '').split('|');\n  if (p.length >= 3) {\n    const nome = p.slice(2).join('|');\n    const a = artigo(nome);\n    if (p[0] === 'quero') return 'Quero ' + a + ' ' + nome;\n    if (p[0] === 'fotos') return 'Quero ver mais fotos d' + a + ' ' + nome;\n    if (p[0] === 'tam') return 'Qual tamanho fica bom em mim n' + a + ' ' + nome + '?';\n    if (p[0] === 'provar') return 'Quero ver como ' + a + ' ' + nome + ' fica em mim';\n  }\n  return titulo;\n};\n\nconst traduzir = (m) => {\n  switch (m.type) {\n    case 'text':\n      return (m.text || {}).body || '';\n    case 'interactive': {\n      const i = m.interactive || {};\n      if (i.type === 'button_reply') return decodificar(i.button_reply.id, i.button_reply.title);\n      if (i.type === 'list_reply') return decodificar(i.list_reply.id, i.list_reply.title);\n      if (i.type === 'nfm_reply') {\n        // Resposta do Flow \"Descubra seu tamanho\": vira a mesma frase que a página de chat envia\n        let r = {};\n        try { r = JSON.parse((i.nfm_reply || {}).response_json || '{}'); } catch (e) { r = {}; }\n        if (String(r.idade || '').trim()) return 'Idade da criança para a ' + r.nome + ': ' + r.idade + ' anos';\n        if (String(r.altura || '').trim()) return 'Minhas medidas para a ' + r.nome + ': altura ' + r.altura + ' cm, peso ' + r.peso + ' kg, caimento ' + (r.caimento || 'normal');\n        return 'Preenchi o formulário de tamanho';\n      }\n      return null;\n    }\n    case 'button':\n      return (m.button || {}).text || '';\n    case 'image':\n      return '[FOTO RECEBIDA] O cliente mandou uma foto' + ((m.image || {}).caption ? ', com a legenda: ' + m.image.caption : '.');\n    case 'order': {\n      const o = m.order || {};\n      const itens = (o.product_items || []).map((x) => x.quantity + 'x ' + x.product_retailer_id).join(', ');\n      return 'Montei um carrinho e quero fechar: ' + itens + (o.text ? '. ' + o.text : '');\n    }\n    case 'audio':\n      return '[ÁUDIO] O cliente mandou um áudio, que você não consegue ouvir.';\n    case 'video': case 'document': case 'sticker': case 'location': case 'contacts':\n      return '[ARQUIVO] O cliente mandou um arquivo (' + m.type + ') que você não consegue abrir.';\n    default:\n      return null; // reação, mensagem de sistema, tipo não suportado: a Lia não responde\n  }\n};\n\n// Números liberados (configuracao.whatsapp_numeros_teste, separados por vírgula). Vazio = todos.\n// Mensagens de quem não está na lista são ignoradas: a Lia não responde, não marca como lida e nada é gravado.\nconst cfg = $json.cfg || {};\nconst digitos = (n) => String(n || '').replace(/\\D/g, '');\nconst sem9 = (n) => n.replace(/^55(\\d{2})9(\\d{8})$/, '55$1$2'); // compara com e sem o 9 do celular\nconst liberados = String(cfg.whatsapp_numeros_teste || '').split(',').map(digitos).filter(Boolean).map(sem9);\nconst permitido = (n) => !liberados.length || liberados.includes(sem9(digitos(n)));\n\nconst saida = [];\nfor (const entry of corpo.entry || []) {\n  for (const ch of entry.changes || []) {\n    const v = ch.value || {};\n    const nomes = {};\n    for (const c of v.contacts || []) nomes[c.wa_id] = (c.profile || {}).name || '';\n    for (const m of v.messages || []) {\n      if (!permitido(m.from)) continue;\n      const texto = traduzir(m);\n      if (texto === null || texto === '') continue;\n      saida.push({ json: {\n        evento: 'mensagem', wamid: m.id, sessao: 'wa:' + String(m.from).replace(/\\D/g, ''),\n        nome: nomes[m.from] || '', tipo: m.type, texto: String(texto).slice(0, 2000), payload: m,\n      } });\n    }\n    for (const s of v.statuses || []) {\n      const erro = (s.errors || []).map((e) => [e.code, e.title, (e.error_data || {}).details].filter(Boolean).join(' ')).join('; ');\n      saida.push({ json: { evento: 'status', wamid: s.id, status: s.status, erro } });\n    }\n  }\n}\nreturn saida;\n"
+        "jsCode": "// Lê o evento que a Meta mandou. Cada mensagem do cliente vira um item com o texto\n// que a Lia vai ler. Recibos de entrega (enviada, entregue, lida, falhou) viram itens \"status\".\nconst corpo = $('Recebe do WhatsApp').first().json.body || {};\n\nconst artigo = (nome) => (/^\\S*a\\b/i.test(String(nome).trim()) ? 'a' : 'o');\n// Botões montados pelo n8n levam \"acao|codigo|nome\" no id (ex.: \"quero|OLD-P97|Camisa Flamengo\")\nconst decodificar = (id, titulo) => {\n  const p = String(id || '').split('|');\n  if (p.length >= 3) {\n    const nome = p.slice(2).join('|');\n    const a = artigo(nome);\n    if (p[0] === 'quero') return 'Quero ' + a + ' ' + nome;\n    if (p[0] === 'fotos') return 'Quero ver mais fotos d' + a + ' ' + nome;\n    if (p[0] === 'tam') return 'Qual tamanho fica bom em mim n' + a + ' ' + nome + '?';\n    if (p[0] === 'provar') return 'Quero ver como ' + a + ' ' + nome + ' fica em mim';\n  }\n  return titulo;\n};\n\nconst traduzir = (m) => {\n  switch (m.type) {\n    case 'text':\n      return (m.text || {}).body || '';\n    case 'interactive': {\n      const i = m.interactive || {};\n      if (i.type === 'button_reply') return decodificar(i.button_reply.id, i.button_reply.title);\n      if (i.type === 'list_reply') return decodificar(i.list_reply.id, i.list_reply.title);\n      if (i.type === 'nfm_reply') {\n        // Resposta do Flow \"Descubra seu tamanho\": vira a mesma frase que a página de chat envia\n        let r = {};\n        try { r = JSON.parse((i.nfm_reply || {}).response_json || '{}'); } catch (e) { r = {}; }\n        if (String(r.idade || '').trim()) return 'Idade da criança para a ' + r.nome + ': ' + r.idade + ' anos';\n        if (String(r.altura || '').trim()) return 'Minhas medidas para a ' + r.nome + ': altura ' + r.altura + ' cm, peso ' + r.peso + ' kg, caimento ' + (r.caimento || 'normal');\n        return 'Preenchi o formulário de tamanho';\n      }\n      return null;\n    }\n    case 'button':\n      // Botão de um cartão do carrossel: o id montado pelo n8n (\"acao|codigo|nome\") vem em button.payload\n      return decodificar((m.button || {}).payload, (m.button || {}).text || '');\n    case 'image':\n      return '[FOTO RECEBIDA] O cliente mandou uma foto' + ((m.image || {}).caption ? ', com a legenda: ' + m.image.caption : '.');\n    case 'order': {\n      const o = m.order || {};\n      const itens = (o.product_items || []).map((x) => x.quantity + 'x ' + x.product_retailer_id).join(', ');\n      return 'Montei um carrinho e quero fechar: ' + itens + (o.text ? '. ' + o.text : '');\n    }\n    case 'audio':\n      return '[ÁUDIO] O cliente mandou um áudio, que você não consegue ouvir.';\n    case 'video': case 'document': case 'sticker': case 'location': case 'contacts':\n      return '[ARQUIVO] O cliente mandou um arquivo (' + m.type + ') que você não consegue abrir.';\n    default:\n      return null; // reação, mensagem de sistema, tipo não suportado: a Lia não responde\n  }\n};\n\n// Números liberados (configuracao.whatsapp_numeros_teste, separados por vírgula). Vazio = todos.\n// Mensagens de quem não está na lista são ignoradas: a Lia não responde, não marca como lida e nada é gravado.\nconst cfg = $json.cfg || {};\nconst digitos = (n) => String(n || '').replace(/\\D/g, '');\nconst sem9 = (n) => n.replace(/^55(\\d{2})9(\\d{8})$/, '55$1$2'); // compara com e sem o 9 do celular\nconst liberados = String(cfg.whatsapp_numeros_teste || '').split(',').map(digitos).filter(Boolean).map(sem9);\nconst permitido = (n) => !liberados.length || liberados.includes(sem9(digitos(n)));\n\nconst saida = [];\nfor (const entry of corpo.entry || []) {\n  for (const ch of entry.changes || []) {\n    const v = ch.value || {};\n    const nomes = {};\n    for (const c of v.contacts || []) nomes[c.wa_id] = (c.profile || {}).name || '';\n    for (const m of v.messages || []) {\n      if (!permitido(m.from)) continue;\n      const texto = traduzir(m);\n      if (texto === null || texto === '') continue;\n      saida.push({ json: {\n        evento: 'mensagem', wamid: m.id, sessao: 'wa:' + String(m.from).replace(/\\D/g, ''),\n        nome: nomes[m.from] || '', tipo: m.type, texto: String(texto).slice(0, 2000), payload: m,\n      } });\n    }\n    for (const s of v.statuses || []) {\n      const erro = (s.errors || []).map((e) => [e.code, e.title, (e.error_data || {}).details].filter(Boolean).join(' ')).join('; ');\n      saida.push({ json: { evento: 'status', wamid: s.id, status: s.status, erro } });\n    }\n  }\n}\nreturn saida;\n"
       }
     },
     {
@@ -840,11 +840,24 @@
         0
       ],
       "parameters": {
-        "jsCode": "// Converte os blocos da Lia em mensagens da API oficial do WhatsApp (Cloud API).\n// Com catálogo da Meta (whatsapp_catalogo_id): fichas e listas nativas de produto.\n// Sem catálogo: foto + preço + botões de resposta, que funcionam em qualquer conta.\nconst corta = (s, n) => { s = String(s ?? '').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };\nconst brl = (v) => (v == null ? '' : 'R$ ' + Number(v).toFixed(2).replace('.', ','));\n// Negrito do WhatsApp é *assim*; link em markdown vira \"texto: link\"\nconst md = (s) => String(s ?? '')\n  .replace(/\\*\\*([^*]+)\\*\\*/g, '*$1*')\n  .replace(/\\[([^\\]]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)/g, '$1: $2');\nconst idAcao = (acao, p) => corta(acao + '|' + p.item_group_id + '|' + p.nome, 256);\n// Primeiro contato: só o produto (nome e tamanhos). Com o preço: cartão primeiro e o Pix como condição especial.\nconst ficha = (p, comPreco) => {\n  const tamanhos = (p.tamanhos || []).length ? '\\nTamanhos: ' + p.tamanhos.join(', ') : '';\n  if (!comPreco) return '*' + p.nome + '*' + tamanhos;\n  const promo = p.preco_original && p.preco_original > p.preco ? '~' + brl(p.preco_original) + '~ ' : '';\n  return '*' + p.nome + '*\\n' + promo + brl(p.preco) + ' no cartão' + (p.parcelamento ? ' (' + p.parcelamento + ')' : '')\n    + (p.preco_pix && p.preco_pix < p.preco ? '\\n✨ Condição especial no Pix: ' + brl(p.preco_pix) : '')\n    + tamanhos;\n};\nconst artigo = (nome) => (/^\\S*a\\b/i.test(String(nome || '').trim()) ? 'a' : 'o');\nconst linkVideo = (u) => String(u || '').replace('youtube.com/embed/', 'youtube.com/watch?v=');\nconst rotulos = { material: 'Material', gola: 'Gola', escudo: 'Escudo', manga: 'Manga' };\n\nconst saida = [];\nfor (const item of $input.all()) {\n  const { sessao, blocos = [], cfg = {} } = item.json;\n  // Celular brasileiro pode chegar sem o 9 (ex.: 553199991234). Para enviar, a Meta casa com o número\n  // cadastrado, que tem o 9 (5531999991234): então o 9 é recolocado depois do DDD.\n  const to = String(sessao || '').replace(/^wa:/, '').replace(/^55(\\d{2})([6-9]\\d{7})$/, (m, ddd, num) => '55' + ddd + '9' + num);\n  const real = cfg.whatsapp_modo === 'real';\n  const url = 'https://graph.facebook.com/' + (cfg.whatsapp_graph_versao || 'v23.0') + '/' + (cfg.whatsapp_phone_number_id || 'SEM-PHONE-NUMBER-ID') + '/messages';\n  const cat = String(cfg.whatsapp_catalogo_id || '').trim();\n  const flowId = String(cfg.whatsapp_flow_tamanho_id || '').trim();\n  const baseN8n = String(cfg.url_base_n8n || '').replace(/\\/$/, '');\n  const msgs = [];\n\n  const texto = (t) => { t = md(t).trim(); while (t) { msgs.push({ type: 'text', text: { body: t.slice(0, 4096), preview_url: true } }); t = t.slice(4096); } };\n  const botoes = (corpo, lista, header) => msgs.push({ type: 'interactive', interactive: {\n    type: 'button', ...(header ? { header } : {}), body: { text: corta(md(corpo), 1024) },\n    action: { buttons: lista.slice(0, 3).map((b, i) => ({ type: 'reply', reply: { id: corta(b.id || 'b' + i, 256), title: corta(b.titulo, 20) } })) },\n  } });\n  const imagem = (link, legenda) => { if (/^https?:\\/\\//.test(link || '')) msgs.push({ type: 'image', image: { link, ...(legenda ? { caption: corta(md(legenda), 1024) } : {}) } }); };\n  const linkBotao = (corpo, rotulo, link) => msgs.push({ type: 'interactive', interactive: {\n    type: 'cta_url', body: { text: corta(md(corpo), 1024) }, action: { name: 'cta_url', parameters: { display_text: corta(rotulo, 20), url: link } },\n  } });\n  // Cartão de produto sem catálogo: foto no topo, preço no corpo e 3 botões\n  const cartao = (p, extra, comPreco) => botoes((extra ? extra + '\\n\\n' : '') + ficha(p, comPreco), [\n    { id: idAcao('quero', p), titulo: 'Quero essa' },\n    { id: idAcao('fotos', p), titulo: 'Ver mais fotos' },\n    { id: idAcao('tam', p), titulo: 'Qual meu tamanho?' },\n  ], /^https?:\\/\\//.test(p.imagem || '') ? { type: 'image', image: { link: p.imagem } } : null);\n  // No catálogo da Meta cada tamanho é um item; a ficha abre no primeiro tamanho com estoque\n  const codigoMeta = (p) => (p.skus || [])[0] || p.item_group_id;\n  const fichaNativa = (p, corpo) => msgs.push({ type: 'interactive', interactive: {\n    type: 'product', ...(corpo ? { body: { text: corta(md(corpo), 1024) } } : {}),\n    action: { catalog_id: cat, product_retailer_id: codigoMeta(p) },\n  } });\n  const listaNativa = (cabecalho, corpo, secoes) => msgs.push({ type: 'interactive', interactive: {\n    type: 'product_list', header: { type: 'text', text: corta(cabecalho || 'Olden Sports', 60) },\n    body: { text: corta(md(corpo) || 'Dá uma olhada 👇', 1024) },\n    action: { catalog_id: cat, sections: secoes.slice(0, 10).map((s) => ({ title: corta(s.titulo, 24), product_items: s.produtos.map((p) => ({ product_retailer_id: codigoMeta(p) })) })) },\n  } });\n\n  for (const b of blocos) {\n    const p = b.produto || {};\n    switch (b.tipo) {\n      case 'texto':\n        if ((b.botoes || []).length) botoes(b.texto, b.botoes.map((x) => ({ id: x.id, titulo: x.titulo })));\n        else texto(b.texto);\n        break;\n      case 'menu':\n        msgs.push({ type: 'interactive', interactive: {\n          type: 'list', body: { text: corta(md(b.corpo), 1024) },\n          action: { button: corta(b.botao || 'Ver opções', 20), sections: [{ title: 'Opções', rows: (b.opcoes || []).slice(0, 10).map((o, i) => ({\n            id: corta(o.id || 'op' + i, 200), title: corta(o.titulo, 24), ...(o.descricao ? { description: corta(o.descricao, 72) } : {}),\n          })) }] },\n        } });\n        break;\n      case 'produto':\n        if (cat) { if (b.texto) texto(b.texto); fichaNativa(p); } else cartao(p, b.texto, b.mostrar_preco);\n        break;\n      case 'carrossel_produtos': {\n        const ps = (b.produtos || []).slice(0, 10);\n        if (cat) listaNativa('Separei pra você', b.corpo, [{ titulo: 'Sugestões', produtos: ps }]);\n        else { if (b.corpo) texto(b.corpo); ps.slice(0, 5).forEach((x) => cartao(x, '', b.mostrar_preco)); }\n        break;\n      }\n      case 'vitrine': {\n        const secoes = (b.secoes || []).map((s) => ({ titulo: s.titulo, produtos: s.produtos || [] }));\n        if (cat) listaNativa(b.cabecalho, b.corpo, secoes);\n        else {\n          // Sem catálogo: lista interativa (até 10 peças); tocar numa peça é o mesmo que \"Quero essa\"\n          let resta = 10;\n          const sections = secoes.map((s) => {\n            const rows = s.produtos.slice(0, resta).map((x) => ({ id: idAcao('quero', x), title: corta(x.nome, 24), description: corta(b.mostrar_preco ? brl(x.preco) + ' no cartão' + (x.preco_pix ? ' · Pix ' + brl(x.preco_pix) : '') : ((x.tamanhos || []).length ? 'Tam.: ' + x.tamanhos.join(', ') : ''), 72) }));\n            resta -= rows.length;\n            return { title: corta(s.titulo, 24), rows };\n          }).filter((s) => s.rows.length);\n          msgs.push({ type: 'interactive', interactive: {\n            type: 'list', header: { type: 'text', text: corta(b.cabecalho || 'Vitrine', 60) },\n            body: { text: corta(md(b.corpo) || 'Toque para ver as peças 👇', 1024) },\n            action: { button: 'Ver peças', sections },\n          } });\n        }\n        break;\n      }\n      case 'catalogo':\n        if (cat) msgs.push({ type: 'interactive', interactive: { type: 'catalog_message', body: { text: corta(md(b.corpo), 1024) }, action: { name: 'catalog_message' } } });\n        else linkBotao(b.corpo, 'Ver catálogo', 'https://www.oldensports.com.br/');\n        break;\n      case 'midias': {\n        const fotos = (p.imagens || []).map((i) => i.url).filter(Boolean).slice(0, 5);\n        fotos.forEach((u, i) => imagem(u, i === 0 ? (b.texto || p.nome) : ''));\n        if (p.video) texto('🎥 Vídeo: ' + linkVideo(p.video));\n        break;\n      }\n      case 'comparacao': {\n        if (b.texto) texto(b.texto);\n        (b.produtos || []).forEach((x) => imagem(x.imagem, ficha(x, true) + Object.keys(rotulos).filter((k) => (x.atributos || {})[k])\n          .map((k) => '\\n' + rotulos[k] + ': ' + String(x.atributos[k]).replace(/^[^:]{0,20}:\\s*/, '')).join('')));\n        if (baseN8n && (b.skus || []).length === 2) linkBotao('Quer ver as duas lado a lado?', 'Ver lado a lado', baseN8n + '/webhook/olden-comparacao?a=' + encodeURIComponent(b.skus[0]) + '&b=' + encodeURIComponent(b.skus[1]));\n        break;\n      }\n      case 'tamanho': {\n        const crianca = p.faixa_etaria === 'infantil' || p.faixa_etaria === 'bebe';\n        if (flowId) {\n          msgs.push({ type: 'interactive', interactive: {\n            type: 'flow', body: { text: corta(md(b.texto) || 'Me conta suas medidas que eu te digo o tamanho', 1024) },\n            action: { name: 'flow', parameters: {\n              flow_message_version: '3', flow_id: flowId, flow_cta: 'Ver meu tamanho',\n              mode: cfg.whatsapp_flow_modo === 'published' ? 'published' : 'draft',\n              flow_token: corta('tamanho|' + sessao + '|' + p.item_group_id, 200),\n              flow_action: 'navigate',\n              flow_action_payload: { screen: 'TAMANHO', data: { sku: p.item_group_id, nome: corta(p.nome, 80), adulto: !crianca, crianca } },\n            } },\n          } });\n        } else {\n          texto((b.texto ? b.texto + '\\n\\n' : '') + (crianca ? 'Me conta a idade da criança 😊' : 'Me conta sua altura, seu peso e se você gosta mais justa, normal ou solta 😊'));\n        }\n        break;\n      }\n      case 'pagamento':\n        linkBotao(b.texto, 'Pagar agora', b.url);\n        break;\n      case 'previa':\n        // Resultado do provador (montado em \"Juntar prévia\")\n        if (b.ok) {\n          const legenda = '✨ Prévia gerada por IA: você com ' + artigo(p.nome) + ' ' + p.nome + '. Sua foto já foi apagada.';\n          if (b.media_id) msgs.push({ type: 'image', image: { id: b.media_id, caption: corta(legenda, 1024) } });\n          else msgs.push({ type: 'image', image: { id: 'SIMULADO', caption: legenda }, _simulacao: 'prévia gerada com ' + Math.round((b.bytes || 0) / 1024) + ' KB' });\n          botoes('Curtiu? 😊', [{ id: idAcao('quero', p), titulo: 'Quero essa' }, { id: idAcao('tam', p), titulo: 'Qual meu tamanho?' }]);\n        } else {\n          texto(b.mensagem || (b.motivo === 'sem_foto'\n            ? 'Não achei a sua foto aqui 😕 Me manda a selfie de novo?'\n            : 'Poxa, não consegui gerar a prévia agora 😕 Quer tentar com outra foto, de frente e com boa luz?'));\n        }\n        break;\n      case 'provador':\n        // Só chega aqui se o provador estiver desligado (provador_ativo diferente de \"sim\")\n        texto('O provador virtual está desligado no momento 😕 Mas te ajudo com o tamanho e as fotos da peça!');\n        break;\n      default:\n        if (b.texto || b.corpo) texto(b.texto || b.corpo);\n    }\n  }\n\n  for (const m of msgs) {\n    const { _simulacao, ...msg } = m;\n    const resumo = msg.type === 'text' ? msg.text.body\n      : msg.type === 'image' ? '[imagem] ' + (msg.image.caption || msg.image.link || '')\n      : '[' + msg.interactive.type + '] ' + ((msg.interactive.body || {}).text || '');\n    saida.push({ json: {\n      sessao, url, real, tipo: msg.type === 'interactive' ? 'interactive:' + msg.interactive.type : msg.type,\n      texto: corta(resumo, 500) + (_simulacao ? ' (' + _simulacao + ')' : ''),\n      status: real ? 'enviando' : 'simulada',\n      payload: { messaging_product: 'whatsapp', recipient_type: 'individual', to, ...msg },\n    } });\n  }\n}\nreturn saida;\n"
+        "jsCode": "// Converte os blocos da Lia em mensagens da API oficial do WhatsApp (Cloud API).\n// Com catálogo da Meta (whatsapp_catalogo_id): fichas e listas nativas de produto.\n// Sem catálogo: foto + preço + botões de resposta, que funcionam em qualquer conta.\nconst corta = (s, n) => { s = String(s ?? '').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };\nconst brl = (v) => (v == null ? '' : 'R$ ' + Number(v).toFixed(2).replace('.', ','));\n// Negrito do WhatsApp é *assim*; link em markdown vira \"texto: link\"\nconst md = (s) => String(s ?? '')\n  .replace(/\\*\\*([^*]+)\\*\\*/g, '*$1*')\n  .replace(/\\[([^\\]]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)/g, '$1: $2');\nconst idAcao = (acao, p) => corta(acao + '|' + p.item_group_id + '|' + p.nome, 256);\n// Primeiro contato: só o produto (nome e tamanhos). Com o preço: cartão primeiro e o Pix como condição especial.\nconst ficha = (p, comPreco, semTamanhos) => {\n  const tamanhos = !semTamanhos && (p.tamanhos || []).length ? '\\nTamanhos: ' + p.tamanhos.join(', ') : '';\n  if (!comPreco) return '*' + p.nome + '*' + tamanhos;\n  const promo = p.preco_original && p.preco_original > p.preco ? '~' + brl(p.preco_original) + '~ ' : '';\n  return '*' + p.nome + '*\\n' + promo + brl(p.preco) + ' no cartão' + (p.parcelamento ? ' (' + p.parcelamento + ')' : '')\n    + (p.preco_pix && p.preco_pix < p.preco ? '\\n✨ Condição especial no Pix: ' + brl(p.preco_pix) : '')\n    + tamanhos;\n};\nconst artigo = (nome) => (/^\\S*a\\b/i.test(String(nome || '').trim()) ? 'a' : 'o');\nconst linkVideo = (u) => String(u || '').replace('youtube.com/embed/', 'youtube.com/watch?v=');\nconst rotulos = { material: 'Material', gola: 'Gola', escudo: 'Escudo', manga: 'Manga' };\n\nconst saida = [];\nfor (const item of $input.all()) {\n  const { sessao, blocos = [], cfg = {} } = item.json;\n  // Celular brasileiro pode chegar sem o 9 (ex.: 553199991234). Para enviar, a Meta casa com o número\n  // cadastrado, que tem o 9 (5531999991234): então o 9 é recolocado depois do DDD.\n  const to = String(sessao || '').replace(/^wa:/, '').replace(/^55(\\d{2})([6-9]\\d{7})$/, (m, ddd, num) => '55' + ddd + '9' + num);\n  const real = cfg.whatsapp_modo === 'real';\n  const url = 'https://graph.facebook.com/' + (cfg.whatsapp_graph_versao || 'v23.0') + '/' + (cfg.whatsapp_phone_number_id || 'SEM-PHONE-NUMBER-ID') + '/messages';\n  const cat = String(cfg.whatsapp_catalogo_id || '').trim();\n  const flowId = String(cfg.whatsapp_flow_tamanho_id || '').trim();\n  const baseN8n = String(cfg.url_base_n8n || '').replace(/\\/$/, '');\n  const msgs = [];\n\n  const texto = (t) => { t = md(t).trim(); while (t) { msgs.push({ type: 'text', text: { body: t.slice(0, 4096), preview_url: true } }); t = t.slice(4096); } };\n  const botoes = (corpo, lista, header) => msgs.push({ type: 'interactive', interactive: {\n    type: 'button', ...(header ? { header } : {}), body: { text: corta(md(corpo), 1024) },\n    action: { buttons: lista.slice(0, 3).map((b, i) => ({ type: 'reply', reply: { id: corta(b.id || 'b' + i, 256), title: corta(b.titulo, 20) } })) },\n  } });\n  const imagem = (link, legenda) => { if (/^https?:\\/\\//.test(link || '')) msgs.push({ type: 'image', image: { link, ...(legenda ? { caption: corta(md(legenda), 1024) } : {}) } }); };\n  const linkBotao = (corpo, rotulo, link) => msgs.push({ type: 'interactive', interactive: {\n    type: 'cta_url', body: { text: corta(md(corpo), 1024) }, action: { name: 'cta_url', parameters: { display_text: corta(rotulo, 20), url: link } },\n  } });\n  // Cartão de produto sem catálogo: foto no topo, preço no corpo e 3 botões\n  const cartao = (p, extra, comPreco) => botoes((extra ? extra + '\\n\\n' : '') + ficha(p, comPreco), [\n    { id: idAcao('quero', p), titulo: 'Quero essa' },\n    { id: idAcao('fotos', p), titulo: 'Ver mais fotos' },\n    { id: idAcao('tam', p), titulo: 'Qual meu tamanho?' },\n  ], /^https?:\\/\\//.test(p.imagem || '') ? { type: 'image', image: { link: p.imagem } } : null);\n  // Carrossel deslizável sem catálogo (interactive \"carousel\" da Cloud API): 2 a 10 cartões, todos com foto\n  // e com os mesmos botões. Texto do cartão: até 160 caracteres e 2 quebras de linha.\n  const textoCartao = (p, comPreco) => {\n    const linhas = [];\n    if (comPreco) linhas.push(brl(p.preco) + ' no cartão' + (p.preco_pix && p.preco_pix < p.preco ? ' · Pix ' + brl(p.preco_pix) : ''));\n    if ((p.tamanhos || []).length) linhas.push('Tam.: ' + p.tamanhos.join(', '));\n    const resto = corta(linhas.join('\\n'), 90);\n    return '*' + corta(p.nome, 160 - 3 - resto.length) + '*' + (resto ? '\\n' + resto : '');\n  };\n  const carrossel = (corpo, ps, comPreco) => msgs.push({ type: 'interactive', interactive: {\n    type: 'carousel', body: { text: corta(md(corpo) || 'Olha só essas opções 👇', 1024) },\n    action: { cards: ps.map((p, i) => ({\n      card_index: i, type: 'cta_url',\n      // Imagem larga (formato do cartão) quando o modelo tem; senão, a foto do site\n      header: { type: 'image', image: { link: /^https?:\\/\\//.test(p.imagem_carrossel || '') ? p.imagem_carrossel : p.imagem } },\n      body: { text: textoCartao(p, comPreco) },\n      action: { buttons: [\n        { type: 'quick_reply', quick_reply: { id: idAcao('quero', p), title: 'Quero essa' } },\n        { type: 'quick_reply', quick_reply: { id: idAcao('fotos', p), title: 'Ver mais fotos' } },\n      ] },\n    })) },\n  } });\n  // No catálogo da Meta cada tamanho é um item; a ficha abre no primeiro tamanho com estoque\n  const codigoMeta = (p) => (p.skus || [])[0] || p.item_group_id;\n  const fichaNativa = (p, corpo) => msgs.push({ type: 'interactive', interactive: {\n    type: 'product', ...(corpo ? { body: { text: corta(md(corpo), 1024) } } : {}),\n    action: { catalog_id: cat, product_retailer_id: codigoMeta(p) },\n  } });\n  const listaNativa = (cabecalho, corpo, secoes) => msgs.push({ type: 'interactive', interactive: {\n    type: 'product_list', header: { type: 'text', text: corta(cabecalho || 'Olden Sports', 60) },\n    body: { text: corta(md(corpo) || 'Dá uma olhada 👇', 1024) },\n    action: { catalog_id: cat, sections: secoes.slice(0, 10).map((s) => ({ title: corta(s.titulo, 24), product_items: s.produtos.map((p) => ({ product_retailer_id: codigoMeta(p) })) })) },\n  } });\n\n  for (const b of blocos) {\n    const p = b.produto || {};\n    switch (b.tipo) {\n      case 'texto':\n        if ((b.botoes || []).length) botoes(b.texto, b.botoes.map((x) => ({ id: x.id, titulo: x.titulo })));\n        else texto(b.texto);\n        break;\n      case 'menu':\n        msgs.push({ type: 'interactive', interactive: {\n          type: 'list', body: { text: corta(md(b.corpo), 1024) },\n          action: { button: corta(b.botao || 'Ver opções', 20), sections: [{ title: 'Opções', rows: (b.opcoes || []).slice(0, 10).map((o, i) => ({\n            id: corta(o.id || 'op' + i, 200), title: corta(o.titulo, 24), ...(o.descricao ? { description: corta(o.descricao, 72) } : {}),\n          })) }] },\n        } });\n        break;\n      case 'produto':\n        if (cat) { if (b.texto) texto(b.texto); fichaNativa(p); }\n        // Cartão com preço é o momento de fechar: o cliente já escolheu a peça, então vai só a foto\n        // com o valor, sem os botões de descoberta (\"Quero essa\", \"Ver mais fotos\", \"Qual meu tamanho?\").\n        else if (b.mostrar_preco && /^https?:\\/\\//.test(p.imagem || '')) imagem(p.imagem, (b.texto ? b.texto + '\\n\\n' : '') + ficha(p, true));\n        else if (b.mostrar_preco) texto((b.texto ? b.texto + '\\n\\n' : '') + ficha(p, true));\n        else cartao(p, b.texto, b.mostrar_preco);\n        break;\n      case 'carrossel_produtos': {\n        const ps = (b.produtos || []).slice(0, 10);\n        if (cat) listaNativa('Separei pra você', b.corpo, [{ titulo: 'Sugestões', produtos: ps }]);\n        else {\n          const comFoto = ps.filter((x) => /^https?:\\/\\//.test(x.imagem || ''));\n          // 2 ou mais peças com foto: um carrossel só. Senão, um cartão por peça.\n          if (comFoto.length >= 2 && comFoto.length === ps.length) carrossel(b.corpo, ps, b.mostrar_preco);\n          else { if (b.corpo) texto(b.corpo); ps.slice(0, 5).forEach((x) => cartao(x, '', b.mostrar_preco)); }\n        }\n        break;\n      }\n      case 'vitrine': {\n        const secoes = (b.secoes || []).map((s) => ({ titulo: s.titulo, produtos: s.produtos || [] }));\n        if (cat) listaNativa(b.cabecalho, b.corpo, secoes);\n        else {\n          // Sem catálogo: lista interativa (até 10 peças); tocar numa peça é o mesmo que \"Quero essa\"\n          let resta = 10;\n          const sections = secoes.map((s) => {\n            const rows = s.produtos.slice(0, resta).map((x) => ({ id: idAcao('quero', x), title: corta(x.nome, 24), description: corta(b.mostrar_preco ? brl(x.preco) + ' no cartão' + (x.preco_pix ? ' · Pix ' + brl(x.preco_pix) : '') : ((x.tamanhos || []).length ? 'Tam.: ' + x.tamanhos.join(', ') : ''), 72) }));\n            resta -= rows.length;\n            return { title: corta(s.titulo, 24), rows };\n          }).filter((s) => s.rows.length);\n          msgs.push({ type: 'interactive', interactive: {\n            type: 'list', header: { type: 'text', text: corta(b.cabecalho || 'Vitrine', 60) },\n            body: { text: corta(md(b.corpo) || 'Toque para ver as peças 👇', 1024) },\n            action: { button: 'Ver peças', sections },\n          } });\n        }\n        break;\n      }\n      case 'catalogo':\n        if (cat) msgs.push({ type: 'interactive', interactive: { type: 'catalog_message', body: { text: corta(md(b.corpo), 1024) }, action: { name: 'catalog_message' } } });\n        else linkBotao(b.corpo, 'Ver catálogo', 'https://www.oldensports.com.br/');\n        break;\n      case 'midias': {\n        const fotos = (p.imagens || []).map((i) => i.url).filter(Boolean).slice(0, 5);\n        fotos.forEach((u, i) => imagem(u, i === 0 ? (b.texto || p.nome) : ''));\n        if (p.video) texto('🎥 Vídeo: ' + linkVideo(p.video));\n        break;\n      }\n      case 'comparacao': {\n        if (b.texto) texto(b.texto);\n        // Cada peça: foto, nome e valor. As diferenças vão no texto da Lia e na página \"lado a lado\";\n        // tamanhos e atributos não se repetem aqui.\n        (b.produtos || []).forEach((x) => imagem(x.imagem, ficha(x, true, true)));\n        if (baseN8n && (b.skus || []).length === 2) linkBotao('Quer ver as duas lado a lado?', 'Ver lado a lado', baseN8n + '/webhook/olden-comparacao?a=' + encodeURIComponent(b.skus[0]) + '&b=' + encodeURIComponent(b.skus[1]));\n        break;\n      }\n      case 'tamanho': {\n        const crianca = p.faixa_etaria === 'infantil' || p.faixa_etaria === 'bebe';\n        if (flowId) {\n          msgs.push({ type: 'interactive', interactive: {\n            type: 'flow', body: { text: corta(md(b.texto) || 'Me conta suas medidas que eu te digo o tamanho', 1024) },\n            action: { name: 'flow', parameters: {\n              flow_message_version: '3', flow_id: flowId, flow_cta: 'Ver meu tamanho',\n              mode: cfg.whatsapp_flow_modo === 'published' ? 'published' : 'draft',\n              flow_token: corta('tamanho|' + sessao + '|' + p.item_group_id, 200),\n              flow_action: 'navigate',\n              flow_action_payload: { screen: 'TAMANHO', data: { sku: p.item_group_id, nome: corta(p.nome, 80), adulto: !crianca, crianca } },\n            } },\n          } });\n        } else {\n          texto((b.texto ? b.texto + '\\n\\n' : '') + (crianca ? 'Me conta a idade da criança 😊' : 'Me conta sua altura, seu peso e se você gosta mais justa, normal ou solta 😊'));\n        }\n        break;\n      }\n      case 'pagamento':\n        linkBotao(b.texto, 'Pagar agora', b.url);\n        break;\n      case 'previa':\n        // Resultado do provador (montado em \"Juntar prévia\")\n        if (b.ok) {\n          const legenda = '✨ Prévia gerada por IA: você com ' + artigo(p.nome) + ' ' + p.nome + '. Sua foto já foi apagada.';\n          if (b.media_id) msgs.push({ type: 'image', image: { id: b.media_id, caption: corta(legenda, 1024) } });\n          else msgs.push({ type: 'image', image: { id: 'SIMULADO', caption: legenda }, _simulacao: 'prévia gerada com ' + Math.round((b.bytes || 0) / 1024) + ' KB' });\n          botoes('Curtiu? 😊', [{ id: idAcao('quero', p), titulo: 'Quero essa' }, { id: idAcao('tam', p), titulo: 'Qual meu tamanho?' }]);\n        } else {\n          texto(b.mensagem || (b.motivo === 'sem_foto'\n            ? 'Não achei a sua foto aqui 😕 Me manda a selfie de novo?'\n            : 'Poxa, não consegui gerar a prévia agora 😕 Quer tentar com outra foto, de frente e com boa luz?'));\n        }\n        break;\n      case 'provador':\n        // Só chega aqui se o provador estiver desligado (provador_ativo diferente de \"sim\")\n        texto('O provador virtual está desligado no momento 😕 Mas te ajudo com o tamanho e as fotos da peça!');\n        break;\n      default:\n        if (b.texto || b.corpo) texto(b.texto || b.corpo);\n    }\n  }\n\n  for (const m of msgs) {\n    const { _simulacao, ...msg } = m;\n    const resumo = msg.type === 'text' ? msg.text.body\n      : msg.type === 'image' ? '[imagem] ' + (msg.image.caption || msg.image.link || '')\n      : '[' + msg.interactive.type + '] ' + ((msg.interactive.body || {}).text || '');\n    saida.push({ json: {\n      sessao, url, real, tipo: msg.type === 'interactive' ? 'interactive:' + msg.interactive.type : msg.type,\n      texto: corta(resumo, 500) + (_simulacao ? ' (' + _simulacao + ')' : ''),\n      status: real ? 'enviando' : 'simulada',\n      payload: { messaging_product: 'whatsapp', recipient_type: 'individual', to, ...msg },\n    } });\n  }\n}\nreturn saida;\n"
       }
     },
     {
       "id": "b2000000-0000-4000-8000-000000000439",
+      "name": "Um envio por vez",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        4500,
+        0
+      ],
+      "parameters": {
+        "options": {}
+      }
+    },
+    {
+      "id": "b2000000-0000-4000-8000-000000000440",
       "name": "Enviar de verdade?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -878,7 +891,7 @@
       }
     },
     {
-      "id": "b2000000-0000-4000-8000-000000000440",
+      "id": "b2000000-0000-4000-8000-000000000441",
       "name": "Enviar ao WhatsApp",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -897,12 +910,6 @@
         "jsonBody": "={{ JSON.stringify($json.payload) }}",
         "options": {
           "timeout": 30000,
-          "batching": {
-            "batch": {
-              "batchSize": 1,
-              "batchInterval": 400
-            }
-          },
           "response": {
             "response": {
               "fullResponse": true,
@@ -913,7 +920,7 @@
       }
     },
     {
-      "id": "b2000000-0000-4000-8000-000000000441",
+      "id": "b2000000-0000-4000-8000-000000000442",
       "name": "Resultado do envio",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -923,11 +930,11 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Junta a resposta da Meta com a mensagem enviada (uma por item)\nconst env = $('Montar envios').item.json;\nconst r = $json.body || {};\nconst ok = $json.statusCode >= 200 && $json.statusCode < 300 && (r.messages || []).length > 0;\nconst e = r.error || {};\nreturn { json: { ...env, wamid: ok ? r.messages[0].id : null, status: ok ? 'enviada' : 'erro',\n  erro: ok ? null : (e.message || 'HTTP ' + $json.statusCode) + (e.error_data ? ' - ' + JSON.stringify(e.error_data) : '') } };"
+        "jsCode": "// Junta a resposta da Meta com a mensagem enviada (uma por item)\nconst env = $('Um envio por vez').item.json;\nconst r = $json.body || {};\nconst ok = $json.statusCode >= 200 && $json.statusCode < 300 && (r.messages || []).length > 0;\nconst e = r.error || {};\nreturn { json: { ...env, wamid: ok ? r.messages[0].id : null, status: ok ? 'enviada' : 'erro',\n  erro: ok ? null : (e.message || 'HTTP ' + $json.statusCode) + (e.error_data ? ' - ' + JSON.stringify(e.error_data) : '') } };"
       }
     },
     {
-      "id": "b2000000-0000-4000-8000-000000000442",
+      "id": "b2000000-0000-4000-8000-000000000443",
       "name": "Registrar saída",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -941,10 +948,29 @@
         "options": {
           "queryReplacement": "={{ JSON.stringify($json) }}"
         }
-      }
+      },
+      "alwaysOutputData": true
     },
     {
-      "id": "b2000000-0000-4000-8000-000000000443",
+      "id": "b2000000-0000-4000-8000-000000000444",
+      "name": "Esperar entrega",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        5400,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select aguardar_entrega($1::bigint) as entrega",
+        "options": {
+          "queryReplacement": "={{ $json.id || 0 }}"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "b2000000-0000-4000-8000-000000000445",
       "name": "Avisos da loja",
       "type": "n8n-nodes-base.executeWorkflowTrigger",
       "typeVersion": 1.1,
@@ -957,7 +983,7 @@
       }
     },
     {
-      "id": "b2000000-0000-4000-8000-000000000444",
+      "id": "b2000000-0000-4000-8000-000000000446",
       "name": "Avisos pendentes",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -973,7 +999,7 @@
       "executeOnce": true
     },
     {
-      "id": "b2000000-0000-4000-8000-000000000445",
+      "id": "b2000000-0000-4000-8000-000000000447",
       "name": "Preparar avisos",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -986,7 +1012,7 @@
       }
     },
     {
-      "id": "b2000000-0000-4000-8000-000000000446",
+      "id": "b2000000-0000-4000-8000-000000000448",
       "name": "Feed do catálogo",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -1003,7 +1029,7 @@
       }
     },
     {
-      "id": "b2000000-0000-4000-8000-000000000447",
+      "id": "b2000000-0000-4000-8000-000000000449",
       "name": "Montar feed",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -1018,7 +1044,7 @@
       }
     },
     {
-      "id": "b2000000-0000-4000-8000-000000000448",
+      "id": "b2000000-0000-4000-8000-000000000450",
       "name": "Responder feed",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
@@ -1486,6 +1512,18 @@
       "main": [
         [
           {
+            "node": "Um envio por vez",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Um envio por vez": {
+      "main": [
+        [],
+        [
+          {
             "node": "Enviar de verdade?",
             "type": "main",
             "index": 0
@@ -1527,6 +1565,28 @@
         [
           {
             "node": "Registrar saída",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar saída": {
+      "main": [
+        [
+          {
+            "node": "Esperar entrega",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Esperar entrega": {
+      "main": [
+        [
+          {
+            "node": "Um envio por vez",
             "type": "main",
             "index": 0
           }

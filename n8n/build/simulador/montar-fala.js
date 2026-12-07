@@ -16,7 +16,7 @@ Desafio que você deve trazer em algum momento natural da conversa: ${c.desafio}
 COMO JOGAR
 - Uma mensagem por vez, no estilo de escrita da persona. Mensagens de WhatsApp são curtas.
 - Reaja ao que a atendente acabou de dizer. Produtos aparecem como linhas com "•" e botões aparecem [entre colchetes]: você pode escolher um produto, perguntar dele ou tocar num botão (para tocar, escreva exatamente o texto do botão).
-- Não diga que recebeu algo que a atendente não mandou. Não fale como robô nem explique que é um teste.
+- Não diga que recebeu algo que a atendente não mandou. Não saia do personagem nem explique que é um teste.
 - Ações especiais (campo "acao"):
   - "selfie": manda uma selfie (só no WhatsApp, e só se a atendente pediu ou se fizer sentido).
   - "audio": manda um áudio em vez de escrever.

@@ -36,7 +36,8 @@ const traduzir = (m) => {
       return null;
     }
     case 'button':
-      return (m.button || {}).text || '';
+      // Botão de um cartão do carrossel: o id montado pelo n8n ("acao|codigo|nome") vem em button.payload
+      return decodificar((m.button || {}).payload, (m.button || {}).text || '');
     case 'image':
       return '[FOTO RECEBIDA] O cliente mandou uma foto' + ((m.image || {}).caption ? ', com a legenda: ' + m.image.caption : '.');
     case 'order': {
